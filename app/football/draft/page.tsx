@@ -557,8 +557,8 @@ function PlayerDetailsModal({
             Fantasy points reflect your pool&apos;s scoring rules.
           </p>
           {!hasReplayGameLogs && (
-            <p className="mt-2 rounded-2xl border border-amber-300/20 bg-amber-300/10 p-3 text-sm font-bold text-amber-100">
-              No completed game log is available for this player yet. PPG will populate after game data is available.
+            <p className="mt-2 text-sm font-bold text-slate-400" role="status">
+              Loading…
             </p>
           )}
 
@@ -662,7 +662,7 @@ export default function FootballDraftPage() {
   const [selectedTeam, setSelectedTeam] = useState("");
   const [isCommissioner, setIsCommissioner] = useState(false);
   const [draftIdentityReady, setDraftIdentityReady] = useState(false);
-  const [pickError, setPickError] = useState("");
+  const [isDraftSyncing, setIsDraftSyncing] = useState(false);
   const autoPickInFlightRef = useRef(false);
   const autoPickedKeyRef = useRef("");
   const committedPickKeyRef = useRef("");
@@ -1337,7 +1337,7 @@ export default function FootballDraftPage() {
 
     committedPickKeyRef.current = pickKey;
     pickSubmissionInFlightRef.current = true;
-    setPickError("");
+    setIsDraftSyncing(false);
     try {
       const result = await submitFootballPick({
         poolId: pool.id,
@@ -1381,7 +1381,7 @@ export default function FootballDraftPage() {
       return true;
     } catch (error) {
       console.error(error);
-      setPickError(error instanceof Error ? error.message : "This pick could not be saved. Please try again.");
+      setIsDraftSyncing(true);
       committedPickKeyRef.current = "";
       const history = await loadPersistedFootballHistory(pool.id);
       if (history) {
@@ -1419,6 +1419,7 @@ export default function FootballDraftPage() {
       setPendingPlayer(null);
       return false;
     } finally {
+      setIsDraftSyncing(false);
       pickSubmissionInFlightRef.current = false;
       autoPickInFlightRef.current = false;
     }
@@ -1503,7 +1504,6 @@ export default function FootballDraftPage() {
     committedPickKeyRef.current = "";
     autoPickInFlightRef.current = true;
     stopCountdownTickSound();
-    setPickError("");
     try {
       await undoLastFootballPick(pool.id);
       const history = await loadPersistedFootballHistory(pool.id);
@@ -1531,7 +1531,7 @@ export default function FootballDraftPage() {
       setDetailsPlayer(null);
     } catch (error) {
       autoPickInFlightRef.current = false;
-      setPickError(error instanceof Error ? error.message : "Could not undo the last pick.");
+      console.error(error);
     }
   }
 
@@ -1542,7 +1542,6 @@ export default function FootballDraftPage() {
     const remaining = isPickClockPaused
       ? pausedPickClockRemaining ?? pickClockRemaining
       : pickClockRemaining;
-    setPickError("");
     pauseSubmissionInFlightRef.current = true;
     try {
       const sharedPool = await setFootballDraftPause({ poolId: pool.id, paused: nextPaused, remaining });
@@ -1561,7 +1560,7 @@ export default function FootballDraftPage() {
       else if (remaining <= 8) tickKeyRef.current = "";
       playPauseResumeWhistleSound();
     } catch (error) {
-      setPickError(error instanceof Error ? error.message : "Could not update the shared draft clock.");
+      console.error(error);
     } finally {
       pauseSubmissionInFlightRef.current = false;
     }
@@ -1582,10 +1581,7 @@ export default function FootballDraftPage() {
       <main className="min-h-screen bg-[#030712] text-white">
         <div className="mx-auto max-w-4xl px-6 py-12">
           <BrandMark size="md" />
-          <h1 className="mt-8 text-4xl font-black">No football pool found</h1>
-          <Link href="/football/create" className="mt-6 inline-block text-emerald-300">
-            Create a football pool
-          </Link>
+          <h1 className="mt-8 text-4xl font-black" role="status">Loading…</h1>
         </div>
       </main>
     );
@@ -1633,13 +1629,10 @@ export default function FootballDraftPage() {
 
         </div>
 
-        {pickError && (
-          <div role="alert" className="mt-5 flex items-center justify-between gap-4 rounded-2xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm font-bold text-red-200">
-            <span>{pickError}</span>
-            <button type="button" onClick={() => setPickError("")} className="shrink-0 rounded-lg border border-red-300/30 px-3 py-1.5 text-xs font-black hover:bg-red-300/10">
-              Dismiss
-            </button>
-          </div>
+        {isDraftSyncing && (
+          <p className="mt-5 text-sm font-bold text-slate-400" role="status">
+            Loading…
+          </p>
         )}
 
         {!draftComplete && (
@@ -1957,7 +1950,7 @@ export default function FootballDraftPage() {
                                 {pick ? "Pick recorded" : isCurrentPick ? "On the clock" : "Open"}
                               </p>
                               <p className="relative z-10 mt-2 text-xs font-bold text-slate-600 sm:mt-3 sm:text-sm">
-                                {pick ? "Player data is resyncing…" : "Awaiting selection"}
+                                {pick ? "Loading…" : "Awaiting selection"}
                               </p>
                             </>
                           )}

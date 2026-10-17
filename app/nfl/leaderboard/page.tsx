@@ -750,8 +750,8 @@ function LeaderboardPlayerDetailsModal({
             Fantasy points reflect your pool&apos;s scoring rules.
           </p>
           {!hasGameLogs ? (
-            <p className="mt-3 rounded-2xl border border-amber-300/20 bg-amber-300/10 p-3 text-sm font-bold text-amber-100">
-              No completed game log is available yet. PPG will populate as game data becomes available.
+            <p className="mt-3 text-sm font-bold text-slate-400" role="status">
+              Loading…
             </p>
           ) : null}
 
@@ -1390,7 +1390,7 @@ export default function NflLeaderboardPage() {
       <main className="min-h-screen bg-[#030712] text-white">
         <div className="mx-auto max-w-4xl px-6 py-12">
           <BrandMark size="md" />
-          <p className="mt-8 text-slate-400">Loading live leaderboard...</p>
+          <p className="mt-8 text-slate-400" role="status">Loading…</p>
         </div>
       </main>
     );
@@ -1518,11 +1518,9 @@ export default function NflLeaderboardPage() {
                 </div>
 
                 {isLoadingSharedPicks || isLoadingPlayers ? (
-                  <p className="mt-5 text-slate-500">Loading live leaderboard...</p>
+                  <p className="mt-5 text-slate-500" role="status">Loading…</p>
                 ) : team.players.length === 0 && team.draftedPickCount > 0 ? (
-                  <p className="mt-5 text-slate-500">
-                    Live player data is temporarily unavailable.
-                  </p>
+                  <p className="mt-5 text-slate-500" role="status">Loading…</p>
                 ) : team.players.length === 0 ? (
                   <p className="mt-5 text-slate-500">No players drafted yet.</p>
                 ) : (

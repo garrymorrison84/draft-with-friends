@@ -164,7 +164,7 @@ export default function FootballPoolPage() {
       <main className="min-h-screen bg-[#030712] text-white">
         <div className="mx-auto max-w-4xl px-6 py-12">
           <BrandMark size="md" />
-          <h1 className="mt-8 text-4xl font-black">Loading football pool...</h1>
+          <h1 className="mt-8 text-4xl font-black" role="status">Loading…</h1>
         </div>
       </main>
     );
