@@ -1,21 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getCurrentCollegeFootballWeek } from "../football/lib/collegeWeek";
+import { getCollegeFootballSlate } from "../football/lib/collegeWeek";
 import { getCurrentNflWeek } from "../nfl/lib/nflWeek";
 
 const SHOW_GOLF_POOL_ON_HOME = false;
 
-async function loadReplayWeek(endpoint: string) {
+async function loadReplay(endpoint: string) {
   const response = await fetch(endpoint, { cache: "no-store" });
   const data = await response.json();
   const week = Number(data?.replay?.week);
-  return response.ok && week > 0 ? Math.min(18, week) : null;
+  return response.ok && week > 0
+    ? { week: Math.min(18, week), label: String(data?.replay?.label || "") }
+    : null;
 }
 
 export default function SportButtons({ className = "" }: { className?: string }) {
-  const [collegeWeek, setCollegeWeek] = useState(() =>
-    getCurrentCollegeFootballWeek()
+  const [collegeLabel, setCollegeLabel] = useState(() =>
+    getCollegeFootballSlate().label
   );
   const [nflWeek, setNflWeek] = useState(() => getCurrentNflWeek());
 
@@ -24,16 +26,18 @@ export default function SportButtons({ className = "" }: { className?: string })
 
     async function loadCurrentWeeks() {
       const [collegeResult, nflResult] = await Promise.allSettled([
-        loadReplayWeek("/api/football/replay"),
-        loadReplayWeek("/api/nfl/replay"),
+        loadReplay("/api/football/replay"),
+        loadReplay("/api/nfl/replay"),
       ]);
 
       if (!active) return;
       if (collegeResult.status === "fulfilled" && collegeResult.value) {
-        setCollegeWeek((current) => Math.max(current, collegeResult.value || current));
+        setCollegeLabel(
+          collegeResult.value.label || `Week ${collegeResult.value.week}`
+        );
       }
       if (nflResult.status === "fulfilled" && nflResult.value) {
-        setNflWeek((current) => Math.max(current, nflResult.value || current));
+        setNflWeek((current) => Math.max(current, nflResult.value?.week || current));
       }
     }
 
@@ -53,7 +57,7 @@ export default function SportButtons({ className = "" }: { className?: string })
           href="/football"
           className="flex min-h-[4.6rem] items-center justify-center rounded-2xl bg-emerald-400 px-5 py-4 text-center text-base font-black leading-5 text-slate-950 shadow-lg shadow-emerald-400/20 transition duration-200 hover:-translate-y-0.5 hover:bg-emerald-300 hover:shadow-[0_18px_38px_rgba(52,211,153,0.3)]"
         >
-          Create Week {collegeWeek} College Fantasy Football Pool
+          Create {collegeLabel} College Fantasy Football Pool
         </a>
         <a
           href="/nfl"

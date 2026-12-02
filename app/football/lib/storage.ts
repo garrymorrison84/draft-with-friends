@@ -177,6 +177,13 @@ export function getFootballReplayUrl(
 ) {
   const weekMatch = pool.season.match(/week\s*(\d+)/i);
   const week = weekMatch ? Number(weekMatch[1]) : 0;
+  const stageByLabel: Record<string, string> = {
+    "Conference Championship Weekend": "conference-championships",
+    "College Football Playoff First Round": "cfp-first-round",
+    "College Football Playoff Quarterfinals": "cfp-quarterfinals",
+    "College Football Playoff Semifinals": "cfp-semifinals",
+    "College Football Playoff National Championship": "cfp-national-championship",
+  };
   const createdAt = new Date(pool.createdAt);
   const seasonYear = Number.isNaN(createdAt.getTime())
     ? new Date().getFullYear()
@@ -185,6 +192,8 @@ export function getFootballReplayUrl(
       : createdAt.getFullYear();
   const params = new URLSearchParams();
   if (week >= 1 && week <= 25) params.set("week", String(week));
+  const stage = stageByLabel[pool.season];
+  if (stage) params.set("stage", stage);
   params.set("season", String(seasonYear));
   return `/api/football/replay?${params.toString()}`;
 }

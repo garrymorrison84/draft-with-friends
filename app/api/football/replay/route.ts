@@ -9,6 +9,7 @@ export async function GET(request: NextRequest) {
   const opticOddsKey = process.env.OPTICODDS_API_KEY;
   const requestedWeek = Number(request.nextUrl.searchParams.get("week"));
   const requestedSeasonYear = Number(request.nextUrl.searchParams.get("season"));
+  const requestedStage = request.nextUrl.searchParams.get("stage") || undefined;
   const replayOptions = {
     ...(Number.isInteger(requestedWeek) && requestedWeek >= 1 && requestedWeek <= 25
       ? { week: requestedWeek }
@@ -16,6 +17,7 @@ export async function GET(request: NextRequest) {
     ...(Number.isInteger(requestedSeasonYear) && requestedSeasonYear >= 2000 && requestedSeasonYear <= 2100
       ? { seasonYear: requestedSeasonYear }
       : {}),
+    ...(requestedStage ? { stage: requestedStage } : {}),
   };
 
   if (!opticOddsKey) {

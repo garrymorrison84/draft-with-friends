@@ -23,7 +23,7 @@ import {
   defaultScoring,
   saveFootballPool,
 } from "../lib/storage";
-import { getCurrentCollegeFootballWeek } from "../lib/collegeWeek";
+import { getCollegeFootballSlate } from "../lib/collegeWeek";
 
 const conferenceOptions = [
   "ACC",
@@ -37,10 +37,12 @@ const conferenceOptions = [
 const powerPoolConferences = defaultFootballPlayerPool.conferences;
 
 export default function CreateFootballPoolPage() {
-  const initialWeek = getCurrentCollegeFootballWeek();
+  const initialSlate = getCollegeFootballSlate();
+  const initialWeek = initialSlate.week;
   const [poolName, setPoolName] = useState("");
   const [currentWeek, setCurrentWeek] = useState(initialWeek);
-  const [week, setWeek] = useState(`Week ${initialWeek}`);
+  const [week, setWeek] = useState(initialSlate.label);
+  const [availableConferences, setAvailableConferences] = useState(conferenceOptions);
   const [numberOfTeams, setNumberOfTeams] = useState(4);
   const [teamNames, setTeamNames] = useState(["Team 1", "Team 2", "Team 3", "Team 4"]);
   const [draftOrder, setDraftOrder] = useState(["Team 1", "Team 2", "Team 3", "Team 4"]);
@@ -63,15 +65,18 @@ export default function CreateFootballPoolPage() {
         const response = await fetch("/api/football/replay", { cache: "no-store" });
         const data = await response.json();
         const availableWeek = Number(data?.replay?.week);
+        const availableLabel = String(data?.replay?.label || "");
+        const replayConferences = Array.isArray(data?.playerPool?.conferences)
+          ? data.playerPool.conferences.filter((item: unknown): item is string => typeof item === "string")
+          : [];
         if (response.ok && availableWeek > 0) {
           const boundedWeek = Math.min(18, availableWeek);
           setCurrentWeek(boundedWeek);
-          setWeek((selectedWeek) => {
-            const selectedNumber = Number(selectedWeek.replace(/\D/g, ""));
-            return selectedNumber < boundedWeek
-              ? `Week ${boundedWeek}`
-              : selectedWeek;
-          });
+          setWeek(availableLabel || `Week ${boundedWeek}`);
+          if (replayConferences.length) {
+            setAvailableConferences(replayConferences);
+            setSelectedConferences(replayConferences);
+          }
         }
       } catch (error) {
         console.error("Could not load the current college football week", error);
@@ -134,7 +139,9 @@ export default function CreateFootballPoolPage() {
 
   function setPowerPlayerPool() {
     setPlayerPoolMode("power");
-    setSelectedConferences(powerPoolConferences);
+    setSelectedConferences(
+      week.startsWith("Week ") ? powerPoolConferences : availableConferences
+    );
   }
 
   function toggleConference(conference: string) {
@@ -150,7 +157,11 @@ export default function CreateFootballPoolPage() {
   }
 
   function playerPoolLabel() {
-    if (playerPoolMode === "power") return "All Power 5 + Independents";
+    if (playerPoolMode === "power") {
+      return week.startsWith("Week ")
+        ? "All Power 5 + Independents"
+        : "All Teams Playing";
+    }
     return selectedConferences.join(", ");
   }
 
@@ -224,16 +235,18 @@ export default function CreateFootballPoolPage() {
 
             <div>
               <label className="mb-2 block text-sm font-semibold">
-                Week
+                Slate
               </label>
               <FormSelect
                 ariaLabel="College football week"
                 value={week}
                 onChange={setWeek}
-                options={Array.from({ length: 19 - currentWeek }).map((_, index) => ({
-                  value: `Week ${currentWeek + index}`,
-                  label: `Week ${currentWeek + index}`,
-                }))}
+                options={week.startsWith("Week ")
+                  ? Array.from({ length: 19 - currentWeek }).map((_, index) => ({
+                      value: `Week ${currentWeek + index}`,
+                      label: `Week ${currentWeek + index}`,
+                    }))
+                  : [{ value: week, label: week }]}
                 buttonClassName="border-white/5 bg-[#1F2937] font-normal"
               />
             </div>
@@ -257,11 +270,12 @@ export default function CreateFootballPoolPage() {
                       playerPoolMode === "power" ? "text-emerald-300" : "text-white"
                     }`}
                   >
-                    All Power 5 + Independents
+                    {week.startsWith("Week ") ? "All Power 5 + Independents" : "All Teams Playing"}
                   </p>
                   <p className="mt-1 text-xs leading-5 text-slate-400 sm:mt-2 sm:text-sm sm:leading-6">
-                    ACC, Big Ten, Big 12, Pac-12, SEC, and Independents
-                    (Notre Dame and UConn).
+                    {week.startsWith("Week ")
+                      ? "ACC, Big Ten, Big 12, Pac-12, SEC, and Independents (Notre Dame and UConn)."
+                      : "Only teams scheduled in this postseason slate."}
                   </p>
                 </button>
 
@@ -288,7 +302,7 @@ export default function CreateFootballPoolPage() {
               </div>
 
               <div className="mt-4 grid gap-2 sm:mt-5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
-                {conferenceOptions.map((conference) => {
+                {availableConferences.map((conference) => {
                   const checked = selectedConferences.includes(conference);
 
                   return (

@@ -4,8 +4,10 @@ import {
 } from "../../../football/lib/storage";
 import type { FootballStatLine } from "../../../football/lib/scoringEngine";
 import {
+  getCollegeFootballSlate,
   getCurrentCollegeFootballSeasonYear,
   getCurrentCollegeFootballWeek,
+  type CollegeFootballSlate,
 } from "../../../football/lib/collegeWeek";
 import { getEspnFallbackGames } from "./espn";
 import {
@@ -20,11 +22,20 @@ const conferenceOverridesByTeam = new Map([
   // OpticOdds still reports Boise State as MWC after its 2026 Pac-12 move.
   ["Boise State", "Pac-12"],
 ]);
+const conferenceChampionshipTeamsBySeason = new Map<number, Set<string>>([
+  [2026, new Set([
+    "Liberty", "Jacksonville State", "Georgia Southern", "Louisiana Tech",
+    "Utah", "Texas Tech", "Boise State", "San Diego State", "New Mexico",
+    "North Dakota State", "Miami Florida", "Wake Forest", "Toledo", "Buffalo",
+    "Prairie View A&M", "Alabama A&M", "Georgia", "Texas", "Indiana", "UCLA",
+    "UTSA", "North Texas",
+  ])],
+]);
 
 type Page<T> = { data?: T[]; has_more?: boolean };
 type Team = { id: string; name: string; abbreviation?: string; division?: string; conference?: string | null };
 type Player = { id: string; name: string; position: string; team?: { id: string; name: string } };
-type Competitor = { id: string; name: string };
+type Competitor = { id: string; name: string; abbreviation?: string };
 type Fixture = {
   id: string; start_date: string; status: string; is_live: boolean;
   season_year?: string; season_week?: string;
@@ -242,29 +253,23 @@ const propMap: Record<string, keyof FootballStatLine> = {
 
 export async function getOpticOddsFootball(
   key: string,
-  options: { week?: number; seasonYear?: number; rotoWireKey?: string } = {}
+  options: { week?: number; seasonYear?: number; stage?: string; rotoWireKey?: string } = {}
 ) {
-  const selectedWeek = options.week || getCurrentCollegeFootballWeek();
   const selectedSeasonYear =
     options.seasonYear || getCurrentCollegeFootballSeasonYear();
+  const slateDate = options.seasonYear
+    ? new Date(Date.UTC(selectedSeasonYear, 11, 2, 12))
+    : new Date();
+  const slate: CollegeFootballSlate = options.week
+    ? { id: "regular-season" as const, label: `Week ${options.week}`, week: options.week }
+    : getCollegeFootballSlate(slateDate, options.stage);
+  const selectedWeek = options.week || slate.week || getCurrentCollegeFootballWeek();
   const fixtureWeeks = Array.from(
     { length: selectedWeek },
     (_, index) => index + 1
   );
-  const teams = (await pages<Team>("/teams?league=ncaaf&division=FBS", key, 3))
-    .filter((team) => powerConferences.has(providerConferenceForTeam(team) || ""));
-  const teamIds = new Set(teams.map((team) => team.id));
-  const teamBatches = Array.from(
-    { length: Math.ceil(teams.length / 10) },
-    (_, index) => teams.slice(index * 10, index * 10 + 10)
-  );
-  const [playerBatches, fixtures, injuryFeed] = await Promise.all([
-    Promise.all(teamBatches.map((batch) => {
-      const ids = batch.map((team) => `team_id=${encodeURIComponent(team.id)}`).join("&");
-      // Player batches can exceed 1,000 records. Follow OpticOdds pagination
-      // through its final page so late-page players are not silently omitted.
-      return pages<Player>(`/players?league=ncaaf&${ids}`, key);
-    })),
+  const [allTeams, regularSeasonFixtures, postseasonFixtures] = await Promise.all([
+    pages<Team>("/teams?league=ncaaf&division=FBS", key, 3),
     Promise.all(
       fixtureWeeks.map((week) =>
         pages<Fixture>(
@@ -273,16 +278,82 @@ export async function getOpticOddsFootball(
           5
         )
       )
-    ).then((weekResults) => {
-      const byId = new Map<string, Fixture>();
-      weekResults.flat().forEach((fixture) => byId.set(fixture.id, fixture));
-      return [...byId.values()];
-    }),
+    ).then((weekResults) => weekResults.flat()),
+    slate.startDateAfter && slate.startDateBefore
+      ? pages<Fixture>(
+          `/fixtures?league=ncaaf&start_date_after=${encodeURIComponent(slate.startDateAfter)}&start_date_before=${encodeURIComponent(slate.startDateBefore)}`,
+          key,
+          5
+        )
+      : Promise.resolve([]),
+  ]);
+  const conferenceChampionshipTeams =
+    conferenceChampionshipTeamsBySeason.get(selectedSeasonYear);
+  const slateFixtures =
+    slate.id === "conference-championships" && conferenceChampionshipTeams
+      ? postseasonFixtures.filter((fixture) => {
+          const home = fixture.home_competitors[0]?.name;
+          const away = fixture.away_competitors[0]?.name;
+          return Boolean(
+            home && away &&
+            conferenceChampionshipTeams.has(home) &&
+            conferenceChampionshipTeams.has(away)
+          );
+        })
+      : postseasonFixtures;
+  const postseasonTeamIds = new Set(
+    slateFixtures.flatMap((fixture) => [
+      fixture.home_competitors[0]?.id,
+      fixture.away_competitors[0]?.id,
+    ]).filter((teamId): teamId is string => Boolean(teamId))
+  );
+  const postseasonCompetitors = new Map(
+    slateFixtures.flatMap((fixture) => [
+      fixture.home_competitors[0],
+      fixture.away_competitors[0],
+    ]).filter((competitor): competitor is Competitor => Boolean(competitor))
+      .map((competitor) => [competitor.id, competitor])
+  );
+  const teams = slate.id === "regular-season"
+    ? allTeams.filter((team) =>
+        powerConferences.has(providerConferenceForTeam(team) || "")
+      )
+    : [...postseasonTeamIds].map((teamId) => {
+        const directoryTeam = allTeams.find((team) => team.id === teamId);
+        if (directoryTeam) return directoryTeam;
+        const competitor = postseasonCompetitors.get(teamId)!;
+        return {
+          id: competitor.id,
+          name: competitor.name,
+          abbreviation: competitor.abbreviation,
+          division: "Postseason",
+          conference: "Postseason",
+        } satisfies Team;
+      });
+  const teamIds = new Set(teams.map((team) => team.id));
+  const teamBatches = Array.from(
+    { length: Math.ceil(teams.length / 10) },
+    (_, index) => teams.slice(index * 10, index * 10 + 10)
+  );
+  const [playerBatches, injuryFeed] = await Promise.all([
+    Promise.all(teamBatches.map((batch) => {
+      const ids = batch.map((team) => `team_id=${encodeURIComponent(team.id)}`).join("&");
+      // Player batches can exceed 1,000 records. Follow OpticOdds pagination
+      // through its final page so late-page players are not silently omitted.
+      return pages<Player>(`/players?league=ncaaf&${ids}`, key);
+    })),
     getCollegeFootballInjuryFeed({
       opticOddsKey: key,
       rotoWireKey: options.rotoWireKey,
     }),
   ]);
+  const fixtures = (() => {
+    const byId = new Map<string, Fixture>();
+    [...regularSeasonFixtures, ...slateFixtures].forEach((fixture) =>
+      byId.set(fixture.id, fixture)
+    );
+    return [...byId.values()];
+  })();
   const players = playerBatches.flat();
   const games = fixtures.filter((fixture) => {
     const home = fixture.home_competitors[0]?.id;
@@ -290,9 +361,11 @@ export async function getOpticOddsFootball(
     return teamIds.has(home) || teamIds.has(away);
   });
   const completed = games.filter((game) => game.status === "completed");
-  const selectedWeekGames = games.filter(
-    (game) => Number(game.season_week) === selectedWeek
-  );
+  const postseasonFixtureIds = new Set(slateFixtures.map((game) => game.id));
+  const selectedWeekGames = slate.id === "regular-season"
+    ? games.filter((game) => Number(game.season_week) === selectedWeek)
+    : games.filter((game) => postseasonFixtureIds.has(game.id));
+  const selectedFixtureIds = new Set(selectedWeekGames.map((game) => game.id));
   const scoringGames = games.filter(
     (game) => game.status === "completed" || game.is_live
   );
@@ -415,8 +488,8 @@ export async function getOpticOddsFootball(
         opponent: opponentForFixture(fixture, team.id),
         statLine: gameStats,
       }));
-      const currentResult = history.find(
-        ({ fixture }) => Number(fixture.season_week) === selectedWeek
+      const currentResult = history.find(({ fixture }) =>
+        selectedFixtureIds.has(fixture.id)
       );
       const averageStats = averageGameStats(logs);
       const projectedStats = { ...averageStats, ...(props.get(player.id) || {}) };
@@ -455,8 +528,8 @@ export async function getOpticOddsFootball(
     const teamResults = (defenseResults.get(team.id) || []).sort(
       (a, b) => Date.parse(a.fixture.start_date) - Date.parse(b.fixture.start_date)
     );
-    const currentResult = teamResults.find(
-      ({ fixture }) => Number(fixture.season_week) === selectedWeek
+    const currentResult = teamResults.find(({ fixture }) =>
+      selectedFixtureIds.has(fixture.id)
     );
     const logs = teamResults.map(({ fixture, statLine: gameStats }) => ({
         id: `${fixture.id}-dst-${team.id}`,
@@ -492,8 +565,12 @@ export async function getOpticOddsFootball(
   return {
     mode: "live",
     replay: {
-      season: sample?.season_year || String(new Date().getFullYear()), seasonType: "reg",
-      week: selectedWeek, hasReplayKey: true, error: null,
+      season: sample?.season_year || String(selectedSeasonYear),
+      seasonType: slate.id.startsWith("cfp-") ? "post" : "reg",
+      week: selectedWeek,
+      stage: slate.id,
+      label: slate.label,
+      hasReplayKey: true, error: null,
       endpoints: { teams: `${baseUrl}/teams`, players: `${baseUrl}/players`, fixtures: `${baseUrl}/fixtures`, odds: `${baseUrl}/fixtures/odds`, playerResults: `${baseUrl}/fixtures/player-results` },
       metadata: {
         provider: "OpticOdds",
