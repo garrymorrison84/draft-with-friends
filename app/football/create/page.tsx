@@ -222,7 +222,7 @@ export default function CreateFootballPoolPage() {
           Create a College Fantasy Football Pool
         </h1>
         <p className="mt-2 text-sm text-slate-400 sm:mt-3 sm:text-lg">
-          Set up the weekly fantasy pool, team names, and draft order before choosing scoring.
+          Set up this slate&apos;s fantasy pool, team names, and draft order before choosing scoring.
         </p>
 
         <div className="mt-5 rounded-2xl border border-white/5 bg-[#111827] p-3 shadow-xl shadow-black/40 sm:mt-10 sm:rounded-3xl sm:p-8">
